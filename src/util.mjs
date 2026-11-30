@@ -1,5 +1,5 @@
 // Small shared helpers: ids, durations, slugs, JSON files, processes.
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -14,10 +14,19 @@ export class DshoError extends Error {
 
 const B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
 
-/** Time-ordered short id, e.g. `j-mgf3k2ab7x9`. */
+let lastStamp = 0
+
+/**
+ * Time-ordered short id, e.g. `j-mgf3k2ab7x9`: a millisecond stamp plus 4 random characters.
+ * The stamp is a per-process logical clock that always moves forward, so ids created within one
+ * millisecond (a batch creating its jobs) still differ and keep their order; the random part
+ * separates parallel processes. createJob relies on this: a repeated id would reuse the job folder.
+ */
 export function newId(prefix) {
-  const rand = [...randomBytes(4)].map((b) => B36[b % 36]).join('')
-  return `${prefix}-${Date.now().toString(36)}${rand}`
+  lastStamp = Math.max(Date.now(), lastStamp + 1)
+  let rand = ''
+  for (let i = 0; i < 4; i++) rand += B36[randomInt(36)] // randomInt is unbiased, unlike byte % 36
+  return `${prefix}-${lastStamp.toString(36)}${rand}`
 }
 
 /** Parse `90s`, `20m`, `1.5h` or bare seconds into seconds. */

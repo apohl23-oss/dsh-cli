@@ -17,6 +17,17 @@ test('newId has prefix and is unique', () => {
   for (const id of ids) assert.match(id, /^j-[0-9a-z]{10,}$/)
 })
 
+test('newId stays unique and ordered within one millisecond', () => {
+  // Thousands of ids land in a few milliseconds; with a wall-clock stamp plus 4 random characters
+  // about 5 % of such runs produced a duplicate. The logical clock rules that out.
+  const ids = Array.from({ length: 5000 }, () => util.newId('b'))
+  assert.equal(new Set(ids).size, ids.length)
+  // Every stamp is greater than the one before, so creation order is also sort order
+  const stamps = ids.map((id) => parseInt(id.slice(2, -4), 36))
+  for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i] > stamps[i - 1], `stamp ${i} does not move forward`)
+  assert.deepEqual([...ids].sort(), ids)
+})
+
 test('parseDuration accepts s, m, h and bare seconds', () => {
   assert.equal(util.parseDuration('90s'), 90)
   assert.equal(util.parseDuration('20m'), 1200)
