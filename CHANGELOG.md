@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 - Headless workers receive provider keys that the desktop or web app stored under `refs` in `~/.dsh/.credentials.yaml` (the environment wins).
 
 ### Fixed
+- `-m`, `--effort`, `provider` and `model` had no effect on headless jobs when the dsh profile has its own `agent-default-model` entry (as `orchestra` does after `dsho setup` copied it): that entry wins over the settings file, which was all the per-job patch changed, so every job ran on the profile's model while `status` showed the requested one. The per-job patch now sets `agent-default-model` itself. The current model comes from the profile entry, else `~/.dsh/settings.yaml`; its model id and effort are only inherited on the same provider route, and a non-DeepSeek provider without a model is an error instead of a DeepSeek id.
+- `status` shows the provider/model/effort a job was started with (`route` in job.json and `--json`), `doctor` shows what jobs without `-m` run on and where that comes from.
 - Windows: `dshBin` can be a `.cmd` shim (npm or the DeepSeek Harness desktop app); `which` tries `.exe`/`.cmd`/`.bat`; workers run without console windows; `cancel` ends the whole process tree through `System32\taskkill.exe` and never signals a PID again once the worker has exited; skills are linked with junctions, which need no admin rights, and copied where a junction cannot reach (network shares).
 - Tests run on Windows (no hard-coded `/` paths, CRLF checkouts, isolated home directory).
 

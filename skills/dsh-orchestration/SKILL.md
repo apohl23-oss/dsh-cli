@@ -105,10 +105,12 @@ Opt out with `--no-dismiss`, `--keep-overlays`, `--allow-ads`.
 
 ## Models
 
-Default comes from `~/.dsh/settings.yaml`. Per job or batch:
+Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. Per job or batch:
 `-m pro` (deepseek-v4-pro for hard analysis), `-m v4-flash`, `--effort off|low|high|max`.
 `dsho config set provider openrouter` and `dsho config set model v4-flash` set the provider
-route and default model for all jobs (check them with `dsho config`).
+route and default model for all jobs (check them with `dsho config`). Another provider
+configured in dsh (for example a local server) needs a model too:
+`DSHO_PROVIDER=<provider> dsho run -m <model id> ...`. `dsho status <job>` shows the route.
 
 ## Limits and rules
 

@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fold, initialState, parseLines, timeline } from '../src/events.mjs'
-import { credentialEnv, modelSelection, resolveModel, spawnSpec } from '../src/dsh.mjs'
+import { credentialEnv, currentModel, modelSelection, profileModel, resolveModel, spawnSpec } from '../src/dsh.mjs'
+import { extractEntries } from '../src/patch.mjs'
 
 // Keep the user's ~/.dsho/config.json out of these tests.
 process.env.DSHO_HOME = mkdtempSync(join(tmpdir(), 'dsho-events-'))
@@ -83,6 +84,10 @@ test('spawnSpec builds the dsh command with a settings override', () => {
     assert.deepEqual(settings['agent-default-model'], { provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoningEffort: 'high' })
     assert.equal(settings.permission.defaultPreset, 'danger-full-access')
     assert.ok(existsSync(join(jobDir, 'settings.patch.yml')))
+    // The patch also sets agent-default-model itself, the entry that wins in dsh
+    const [entry] = extractEntries(readFileSync(join(jobDir, 'settings.patch.yml'), 'utf8'), ['agent-default-model'])
+    assert.deepEqual(entry.config, settings['agent-default-model'])
+    assert.deepEqual(spec.route, settings['agent-default-model'])
     assert.ok(!spawnSpec({ jobDir }).args.includes('--patch'))
   } finally {
     delete process.env.DSH_HOME
@@ -173,4 +178,95 @@ test('provider and model settings drive the per-job settings, -m still wins', ()
     delete process.env.DSHO_PROVIDER
     delete process.env.DSHO_MODEL
   }
+})
+
+// A dsh home whose "orchestra" profile pins its own model, like the one `dsho setup` copies
+// from the web profile. Without a per-job agent-default-model entry that pin wins over settings.
+function profileHome() {
+  const dshHome = mkdtempSync(join(tmpdir(), 'dsho-profile-'))
+  const dir = join(dshHome, 'profiles', 'orchestra')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{}\n')
+  writeFileSync(
+    join(dir, 'cordis.patch.yml'),
+    [
+      '- id: llm-pi-ai',
+      '  config:',
+      '    providers:',
+      '      openrouter:',
+      `        baseUrl: !!js "process.env.OPENROUTER_BASE ?? 'https://openrouter.ai/api/v1'"`,
+      '- id: agent-default-model',
+      "  name: '@deepseek-ai/dsh-agent-default-model'",
+      '  config:',
+      '    provider: openrouter',
+      '    model: ~deepseek/deepseek-v4-flash-latest',
+      '    reasoningEffort: high',
+      '',
+    ].join('\n'),
+  )
+  return dshHome
+}
+
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
+  Object.assign(process.env, vars)
+  try {
+    return fn()
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+}
+
+test('the profile model is the current model and wins over ~/.dsh/settings.yaml', () => {
+  const dshHome = profileHome()
+  writeFileSync(join(dshHome, 'settings.yaml'), 'agent-default-model:\n  provider: deepseek-official\n  model: deepseek-flash\n')
+  withEnv({ DSH_HOME: dshHome }, () => {
+    const pinned = { provider: 'openrouter', model: '~deepseek/deepseek-v4-flash-latest', reasoningEffort: 'high' }
+    assert.deepEqual(profileModel('orchestra'), pinned)
+    assert.deepEqual(currentModel('orchestra'), pinned)
+    assert.equal(profileModel('missing'), null)
+    assert.deepEqual(currentModel('missing'), { provider: 'deepseek-official', model: 'deepseek-flash' })
+  })
+})
+
+test('the per-job patch overrides the profile model for another provider', () => {
+  const jobDir = mkdtempSync(join(tmpdir(), 'dsho-job-'))
+  withEnv({ DSH_HOME: profileHome(), DSHO_DSH_BIN: '/usr/bin/true', DSHO_PROVIDER: 'strata' }, () => {
+    const spec = spawnSpec({ model: 'qwen3.8-flash-next-iq3_s', jobDir })
+    assert.deepEqual(spec.args.slice(0, 2), ['--profile', 'orchestra'])
+    const patch = readFileSync(spec.args[spec.args.indexOf('--patch') + 1], 'utf8')
+    const [entry] = extractEntries(patch, ['agent-default-model'])
+    // The profile's effort belongs to its OpenRouter route; dsh rejects it for a route without efforts
+    assert.deepEqual(entry.config, { provider: 'strata', model: 'qwen3.8-flash-next-iq3_s' })
+    assert.deepEqual(spec.route, entry.config)
+    // An explicit --effort still goes through
+    const withEffort = spawnSpec({ model: 'qwen3.8-flash-next-iq3_s', effort: 'low', jobDir })
+    assert.equal(withEffort.route.reasoningEffort, 'low')
+  })
+})
+
+test('-m alone keeps the provider route and effort of the profile', () => {
+  withEnv({ DSH_HOME: profileHome(), DSHO_DSH_BIN: '/usr/bin/true' }, () => {
+    const spec = spawnSpec({ model: 'pro', jobDir: mkdtempSync(join(tmpdir(), 'dsho-job-')) })
+    assert.deepEqual(spec.route, { provider: 'openrouter', model: 'deepseek/deepseek-v4-pro', reasoningEffort: 'high' })
+    // Without any override there is no patch, and the route shows what the profile runs on
+    const plain = spawnSpec({ jobDir: mkdtempSync(join(tmpdir(), 'dsho-job-')) })
+    assert.ok(!plain.args.includes('--patch'))
+    assert.deepEqual(plain.route, { provider: 'openrouter', model: '~deepseek/deepseek-v4-flash-latest', reasoningEffort: 'high' })
+  })
+})
+
+test('a non-DeepSeek provider without a model is an error, not a DeepSeek id', () => {
+  const current = { provider: 'openrouter', model: '~deepseek/deepseek-v4-flash-latest' }
+  withEnv({ DSHO_PROVIDER: 'strata' }, () => {
+    assert.throws(() => modelSelection({}, current), /Provider "strata" needs a model/)
+    assert.equal(modelSelection({ model: 'qwen3.8-flash-next-iq3_s' }, current).model, 'qwen3.8-flash-next-iq3_s')
+  })
+  // Between DeepSeek routes the alias still works: the OpenRouter-only id is not inherited
+  withEnv({ DSHO_PROVIDER: 'deepseek-official' }, () => {
+    assert.equal(modelSelection({}, current).model, 'deepseek-flash')
+  })
 })

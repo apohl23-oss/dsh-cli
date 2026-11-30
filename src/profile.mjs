@@ -7,9 +7,12 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, rea
 import { join } from 'node:path'
 import yaml from 'js-yaml'
 import { cfg } from './config.mjs'
-import { activeProfile, dshCommand, readDshSettings, resolveDsh, which } from './dsh.mjs'
+import { activeProfile, currentModel, currentModelSource, dshCommand, modelSelection, readDshSettings, resolveDsh, routeLabel, which } from './dsh.mjs'
+import { extractEntries, schemaWithJs } from './patch.mjs'
 import { agentsSkillsDir, curatedSkillsDir, dshHome, home, PROFILE, profileDir } from './paths.mjs'
 import { DshoError } from './util.mjs'
+
+export { extractEntries }
 
 const MCP_CLIENT = '@deepseek-ai/dsh-mcp-client'
 /** MCP servers that help research and material workers. */
@@ -39,27 +42,6 @@ export function mcpFilter(mode = 'research') {
   return (row) => wanted.has(row.id) || wanted.has(row.config?.serverName)
 }
 
-/**
- * Schema that round-trips dsh's `!!js` expression scalars unchanged. Memoized: loading and
- * dumping must share one JsExpr class, or copied `!!js` values would dump as plain objects.
- */
-let jsSchema
-function schemaWithJs() {
-  if (jsSchema) return jsSchema
-  class JsExpr {
-    constructor(src) {
-      this.src = src
-    }
-  }
-  const jsType = new yaml.Type('tag:yaml.org,2002:js', {
-    kind: 'scalar',
-    construct: (src) => new JsExpr(src),
-    instanceOf: JsExpr,
-    represent: (obj) => obj.src,
-  })
-  return (jsSchema = yaml.DEFAULT_SCHEMA.extend([jsType]))
-}
-
 /** MCP client insert rows of a dsh patch file that pass `filter`. Values are never printed. */
 export function extractRows(patchText, filter) {
   const schema = schemaWithJs()
@@ -73,12 +55,6 @@ export function extractRows(patchText, filter) {
 
 /** Model provider entries (e.g. OpenRouter through llm-pi-ai) that workers need to reach the same models. */
 export const LLM_ENTRIES = ['llm-pi-ai', 'agent-default-model']
-
-/** Top-level patch entries with one of the given ids. Values are never printed. */
-export function extractEntries(patchText, ids) {
-  const doc = yaml.load(patchText, { schema: schemaWithJs() }) ?? []
-  return (Array.isArray(doc) ? doc : []).filter((entry) => ids.includes(entry?.id) && entry.config)
-}
 
 export function renderPatch({ rows, dump, skillsDir, sourceProfile, entries = [] }) {
   const header = `# Managed by dsh-cli (dsho setup). The next \`dsho setup\` overwrites this file.
@@ -207,9 +183,18 @@ export function doctor() {
     add('settings', false, err.message)
   }
   const preset = settings?.permission?.defaultPreset ?? 'workspace-write (default)'
-  const model = settings?.['agent-default-model']
   add('permissions', preset === 'danger-full-access', `permission preset ${preset}${preset === 'danger-full-access' ? '' : ': unattended workers may stall on approval prompts'}`, preset !== 'danger-full-access')
-  add('model', Boolean(model), model ? `${model.provider}/${model.model}${model.reasoningEffort ? ` (${model.reasoningEffort})` : ''}` : 'no default model in ~/.dsh/settings.yaml (dsh default applies)', true)
+  // What a job without -m gets: dsho config, else the profile's agent-default-model, else ~/.dsh/settings.yaml
+  let route = null
+  try {
+    route = modelSelection({}, currentModel(profile, settings))
+  } catch (err) {
+    add('model', false, err.message, true)
+  }
+  if (route) {
+    const from = cfg('provider') || cfg('model') ? 'dsho config' : currentModelSource(profile, settings)
+    add('model', from !== 'dsh default', `jobs use ${routeLabel(route)} (${from})`, true)
+  }
   const hasCreds = existsSync(join(dshHome(), '.credentials.yaml')) || Boolean(process.env.DEEPSEEK_API_KEY)
   add('credentials', hasCreds, hasCreds ? 'dsh credentials present' : 'no dsh credentials: log in once through dsh or set DEEPSEEK_API_KEY')
 

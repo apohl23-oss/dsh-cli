@@ -21,6 +21,8 @@ before(async () => {
   env = {
     ...process.env,
     DSHO_HOME: home,
+    // Keep the user's ~/.dsh (profiles with their own agent-default-model) out of the model tests.
+    DSH_HOME: mkdtempSync(join(tmpdir(), 'dsho-web-dsh-')),
     DSHO_WEB_URL: fake.base,
     DSHO_WEB_TOKEN_FILE: tokenFile,
     DSHO_WEB_POLL_MS: '150',

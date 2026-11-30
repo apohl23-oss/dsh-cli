@@ -120,6 +120,7 @@ async function runHeadless(id) {
     ownerPid: process.pid,
     dshPid: child.pid ?? null,
     profile: spec.profile,
+    route: spec.route ?? null,
     startedAt: nowIso(),
   })
 
@@ -288,7 +289,9 @@ async function runWeb(id) {
       updateJob(id, { sessionId, web: { baseUrl: web.baseUrl(), ...(job.web ?? {}) } })
     }
     if (job.model || job.effort || cfg('provider') || cfg('model')) {
-      await web.selectModel(sessionId, modelSelection({ model: job.model, effort: job.effort }))
+      const route = modelSelection({ model: job.model, effort: job.effort })
+      updateJob(id, { route })
+      await web.selectModel(sessionId, route)
     }
     record([{ type: 'session', sessionId, cwd: job.cwd }])
     let lastSeq = await web.cursor(sessionId)

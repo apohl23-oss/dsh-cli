@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { collectBatch, fmtBytes, jobDuration, jobResult, listFiles } from './collect.mjs'
 import { cfg, CONFIG_KEYS, readConfig, setConfig } from './config.mjs'
-import { activeProfile, EFFORTS, resolveModel } from './dsh.mjs'
+import { activeProfile, EFFORTS, resolveModel, routeLabel } from './dsh.mjs'
 import { parseLines, timeline } from './events.mjs'
 import { GUIDE } from './guide.mjs'
 import { defaultWorkspaceRoot, jobDir } from './paths.mjs'
@@ -40,7 +40,12 @@ const clock = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 8) : '-')
 const ago = (iso) => (iso ? `${fmtDuration(Date.now() - Date.parse(iso))} ago` : '-')
 const pad = (s, n) => String(s ?? '').padEnd(n)
 const kTokens = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n ?? 0))
-const modelLabel = (job) => (job.model || job.effort ? `${resolveModel(job.model) ?? 'default'}${job.effort ? ` / ${job.effort}` : ''}` : 'default from ~/.dsh/settings.yaml')
+// The route the runner set up (provider/model/effort) once the job started; before that the request.
+const modelLabel = (job) => {
+  if (job.route) return routeLabel(job.route)
+  if (job.model || job.effort) return `${resolveModel(job.model) ?? 'default'}${job.effort ? ` / ${job.effort}` : ''} (requested)`
+  return 'default of the dsh profile'
+}
 
 // --------------------------------------------------------------- parsing ----
 
@@ -164,6 +169,7 @@ function jobView(job) {
     sessionId: job.sessionId,
     model: job.model,
     effort: job.effort,
+    route: job.route ?? null,
     parent: job.parent,
     createdAt: job.createdAt,
     startedAt: job.startedAt,

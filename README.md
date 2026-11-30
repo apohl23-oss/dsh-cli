@@ -169,10 +169,18 @@ Headless dsh reads provider keys (`DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, ...)
 | `backend` | `DSHO_BACKEND` | `auto`, `web` or `headless` |
 | `workspaces` | `DSHO_WORKSPACES` | root for new workspaces (default `~/dsh-workspaces`) |
 | `python` | `DSHO_PYTHON` | Python with Playwright for captures |
-| `provider` | `DSHO_PROVIDER` | model provider route for workers, e.g. `openrouter` (default: `~/.dsh/settings.yaml`, else `deepseek-official`) |
+| `provider` | `DSHO_PROVIDER` | model provider route for workers, e.g. `openrouter` (default: the profile's `agent-default-model`, else `~/.dsh/settings.yaml`, else `deepseek-official`) |
 | `model` | `DSHO_MODEL` | default model for jobs without `-m`, e.g. `v4-flash` |
 
 With `provider openrouter`, the short names map to OpenRouter catalog ids: `v4-flash` → `deepseek/deepseek-v4-flash`, `pro` → `deepseek/deepseek-v4-pro`, `flash` → `~deepseek/deepseek-flash-latest`.
+
+The model a job runs on: `-m`/`--effort`, then `provider`/`model`, then the `agent-default-model` entry of the dsh profile (which `dsho setup` copies into `orchestra`), then `~/.dsh/settings.yaml`. dsho writes the result into the job's own `agent-default-model` patch entry, because a profile entry of that id wins over the settings file. The current model id and effort are only kept on the same provider route, so any other provider, such as a local OpenAI-compatible server configured in dsh, needs a model:
+
+```
+DSHO_PROVIDER=strata dsho run -m qwen3.8-flash-next-iq3_s "..."
+```
+
+`dsho status <job>` shows the route a job was started with, `dsho doctor` what jobs without `-m` run on.
 
 Other variables: `DSHO_HOME` (state folder, default `~/.dsho`), `DSH_HOME` (dsh home, default `~/.dsh`), `DSHO_WEB_TOKEN_URL` / `DSHO_WEB_TOKEN_FILE` (token URL of the web UI).
 

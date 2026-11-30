@@ -71,7 +71,7 @@ workspace and session titles to look for.
   dsho capture scroll https://example.com/post -o scroll.mp4 --duration 12
 
 ## Models
-Default is the model in ~/.dsh/settings.yaml. Per job or batch: -m pro
+Default is the model of the dsh profile (dsho doctor shows it). Per job or batch: -m pro
 (deepseek-v4-pro) for hard analysis, -m v4-flash for volume, --effort off|low|high|max.
 dsho config set provider openrouter / dsho config set model v4-flash set the provider
 route and the default model for every job.

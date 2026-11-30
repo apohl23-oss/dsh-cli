@@ -14,6 +14,7 @@ import { delimiter, dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import yaml from 'js-yaml'
 import { cfg } from './config.mjs'
+import { extractEntries } from './patch.mjs'
 import { dshHome, PROFILE, profileDir } from './paths.mjs'
 import { DshoError } from './util.mjs'
 
@@ -28,6 +29,9 @@ export const EFFORTS = ['off', 'low', 'high', 'max']
 
 // Provider routes that list DeepSeek models as "deepseek/<id>" (OpenRouter-style catalogs)
 const VENDOR_PREFIXED = new Set(['openrouter'])
+// Provider routes where the DeepSeek aliases (flash, pro ...) exist, so "flash" is a usable fallback
+const DEEPSEEK_ROUTES = new Set(['deepseek-official', ...VENDOR_PREFIXED])
+const MODEL_KEYS = ['provider', 'model', 'reasoningEffort']
 
 export function resolveModel(model, provider) {
   if (!model) return null
@@ -157,45 +161,110 @@ export function activeProfile() {
   return existsSync(join(profileDir(PROFILE), 'package.json')) ? PROFILE : 'headless'
 }
 
-/** Provider, model and effort for one job: dsho config `provider`/`model` win over ~/.dsh/settings.yaml. */
-export function modelSelection({ model, effort }, settings = readDshSettings()) {
-  const current = settings['agent-default-model'] ?? {}
-  const reasoningEffort = effort ?? current.reasoningEffort
+/** The agent-default-model entry of a dsh profile's cordis.patch.yml, or null. Values are never printed. */
+export function profileModel(profile = activeProfile()) {
+  const file = join(profileDir(profile), 'cordis.patch.yml')
+  if (!existsSync(file)) return null
+  let entry
+  try {
+    entry = extractEntries(readFileSync(file, 'utf8'), ['agent-default-model']).at(-1)
+  } catch {
+    return null // A broken profile shows up in `dsho doctor` (dsh-config).
+  }
+  const picked = MODEL_KEYS.filter((key) => typeof entry?.config?.[key] === 'string').map((key) => [key, entry.config[key]])
+  return picked.length ? Object.fromEntries(picked) : null
+}
+
+/**
+ * The model dsh uses when dsho changes nothing. A profile's own agent-default-model entry
+ * wins over ~/.dsh/settings.yaml in dsh (dsho setup copies that entry into "orchestra").
+ */
+export function currentModel(profile = activeProfile(), settings = readDshSettings()) {
+  return profileModel(profile) ?? settings['agent-default-model'] ?? {}
+}
+
+/** Where currentModel() comes from, for `dsho doctor`. */
+export function currentModelSource(profile = activeProfile(), settings = readDshSettings()) {
+  if (profileModel(profile)) return `profile ${profile}`
+  return settings['agent-default-model'] ? '~/.dsh/settings.yaml' : 'dsh default'
+}
+
+export const routeLabel = (route) => `${route.provider}/${route.model}${route.reasoningEffort ? ` (${route.reasoningEffort})` : ''}`
+
+/**
+ * Provider, model and effort for one job: -m and --effort first, then dsho config
+ * `provider`/`model`, then currentModel() (the profile entry, else ~/.dsh/settings.yaml).
+ */
+export function modelSelection({ model, effort }, current = currentModel()) {
   const provider = cfg('provider') ?? current.provider ?? 'deepseek-official'
+  // Model id and effort belong to their provider route: an OpenRouter id means nothing to a local
+  // server, and dsh rejects an effort the route does not support (UNSUPPORTED_REASONING_EFFORT).
+  const sameRoute = !current.provider || current.provider === provider
+  const reasoningEffort = effort ?? (sameRoute ? current.reasoningEffort : undefined)
+  const inherited = sameRoute ? current.model : null
+  const chosen = resolveModel(model ?? cfg('model'), provider) ?? resolveModel(inherited, provider)
+  if (!chosen && !DEEPSEEK_ROUTES.has(provider)) {
+    throw new DshoError(`Provider "${provider}" needs a model: pass -m <model id> or set DSHO_MODEL (dsho config set model <id>)`, 2)
+  }
   return {
     provider,
-    model: resolveModel(model ?? cfg('model'), provider) ?? resolveModel(current.model, provider) ?? resolveModel('flash', provider),
+    model: chosen ?? resolveModel('flash', provider),
     ...(reasoningEffort ? { reasoningEffort } : {}),
   }
 }
 
-/** Per-job settings copy with a different default model; returns the patch path. */
-function writeSettingsOverride(jobDir, { model, effort }) {
+/**
+ * Per-job dsh patch with a different model; returns the patch path and the route.
+ * The `agent-default-model` entry is what takes effect: a profile's own entry of that id
+ * wins over the settings file, so changing only settings.yaml left every job on the
+ * profile's model. dsh replaces that entry's config as a whole, so provider, model and
+ * effort all go in. The settings copy keeps ~/.dsh/settings.yaml consistent with it.
+ */
+function writeModelOverride(jobDir, { model, effort }, profile) {
   if (effort && !EFFORTS.includes(effort)) {
     throw new DshoError(`Invalid effort "${effort}". Allowed: ${EFFORTS.join(', ')}`, 2)
   }
   const settings = readDshSettings()
-  settings['agent-default-model'] = modelSelection({ model, effort }, settings)
+  const route = modelSelection({ model, effort }, currentModel(profile, settings))
+  settings['agent-default-model'] = route
   const settingsPath = join(jobDir, 'settings.yaml')
   // JSON is valid YAML, so the dsh settings loader reads it unchanged.
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 })
   const patchPath = join(jobDir, 'settings.patch.yml')
-  writeFileSync(patchPath, `# dsh-cli: per-job settings with a model override\n- id: settings\n  config:\n    path: ${JSON.stringify(settingsPath)}\n    watch: false\n`)
-  return patchPath
+  writeFileSync(
+    patchPath,
+    '# dsh-cli: per-job settings with a model override\n' +
+      `- id: settings\n  config:\n    path: ${JSON.stringify(settingsPath)}\n    watch: false\n` +
+      `- id: agent-default-model\n  config: ${JSON.stringify(route)}\n`,
+  )
+  return { patchPath, route }
 }
 
 /**
  * Command, args and env for one headless run. The task always goes through
  * stdin (positional `-`), so leading dashes and long prompts are safe.
+ * `route` is the provider/model the job runs on (null for a custom dsh command).
  */
 export function spawnSpec({ sessionId, model, effort, jobDir }) {
   const tail = ['--json', ...(sessionId ? ['--session-id', sessionId] : []), '-']
   const dsh = requireDsh()
-  if (dsh.kind === 'custom') return { cmd: dsh.cmd, args: [...dsh.prefix, ...tail], env: { ...process.env }, profile: 'custom' }
+  if (dsh.kind === 'custom') return { cmd: dsh.cmd, args: [...dsh.prefix, ...tail], env: { ...process.env }, profile: 'custom', route: null }
   const profile = activeProfile()
   const args = [...dsh.prefix, '--profile', profile]
-  // A configured provider or model needs the per-job settings even without -m or --effort
-  if (model || effort || cfg('provider') || cfg('model')) args.push('--patch', writeSettingsOverride(jobDir, { model, effort }))
+  let route
+  // A configured provider or model needs the per-job override even without -m or --effort
+  if (model || effort || cfg('provider') || cfg('model')) {
+    const override = writeModelOverride(jobDir, { model, effort }, profile)
+    args.push('--patch', override.patchPath)
+    route = override.route
+  } else {
+    // Only for display: dsh picks the model itself here, so this must never fail the job.
+    try {
+      route = modelSelection({}, currentModel(profile))
+    } catch {
+      route = null
+    }
+  }
   args.push(...tail)
-  return { cmd: dsh.cmd, args, env: { ...credentialEnv(), ...process.env, ...dsh.env, DSHO_JOB: '1' }, profile }
+  return { cmd: dsh.cmd, args, env: { ...credentialEnv(), ...process.env, ...dsh.env, DSHO_JOB: '1' }, profile, route }
 }
