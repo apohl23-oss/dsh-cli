@@ -21,8 +21,8 @@ import { DshoError } from './util.mjs'
 const MODEL_ALIASES = {
   flash: 'deepseek-flash',
   'v4-flash': 'deepseek-v4-flash',
-  // Better than V4 Pro 0813 in the Artificial Analysis index (32 vs 23) at a fraction of the price. DSH 0.2.2's
-  // OpenRouter catalog does not know this checkpoint, so profiles serve it on the "openrouter-oc" route.
+  // Better than V4 Pro 0813 in the Artificial Analysis index (32 vs 23) at a fraction of the price. DSH 0.3.0's
+  // OpenRouter catalog knows this checkpoint; on 0.2.2 profiles served it on the "openrouter-oc" route.
   'v41-flash': 'deepseek-v4.1-flash-1017',
   pro: 'deepseek-v4-pro',
   'v4-pro': 'deepseek-v4-pro',

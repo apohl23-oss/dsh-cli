@@ -110,9 +110,10 @@ Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. L
 
 - **DeepSeek V4.1 Flash 1017** (`-m v41-flash`) is the best value: 32 in the Artificial Analysis
   index against 23 for V4 Pro 0813, at about a twentieth of V4 Pro's price per agent job. DSH
-  0.2.2's OpenRouter catalog does not know this checkpoint, so profiles serve it on their own
-  route `openrouter-oc` (openai-completions with `reasoningEfforts` and the DeepSeek compat
-  switches; without them DSH treats it as a model that cannot think).
+  0.3.0 knows it in its OpenRouter catalog: list it on the route `openrouter`, which also sends
+  the session-affinity headers that keep cache hits (and costs) down. DSH 0.2.2 did not know it;
+  there the route `openrouter-oc` served it (openai-completions with `reasoningEfforts` and the
+  DeepSeek compat switches; without them DSH treats a model as one that cannot think).
 - `-m pro` (V4 Pro) costs about 8x and is not better: use it only when the user asks for it.
 - Per job or batch: `--effort off|low|high|max`. A model the profile does not list fails with
   `UNKNOWN_MODEL` or `INVALID_CONFIG` instead of switching models silently: add it to the
