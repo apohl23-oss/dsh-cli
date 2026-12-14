@@ -9,6 +9,7 @@ import { modelSelection, spawnSpec } from './dsh.mjs'
 import { fold, initialState } from './events.mjs'
 import { home, jobDir, logsDir } from './paths.mjs'
 import { createJob, readJobRaw, TERMINAL, updateJob } from './store.mjs'
+import { budgetNote } from './templates.mjs'
 import { DshoError, nowIso, pidAlive, sleep } from './util.mjs'
 import * as web from './web.mjs'
 
@@ -33,6 +34,19 @@ export function createRunnableJob(fields, taskText) {
 
 export function readTask(id) {
   return existsSync(taskFile(id)) ? readFileSync(taskFile(id), 'utf8') : ''
+}
+
+/**
+ * The text dsh receives when the job starts: the stored task, plus the time
+ * budget with clock times from this moment (a queued batch job starts later
+ * than it was created). Records the deadline in job.json for `dsho status`.
+ */
+export function taskAtStart(id, startMs = Date.now()) {
+  const job = readJobRaw(id)
+  const text = readTask(id)
+  if (!job?.budgetSec) return text
+  updateJob(id, { deadlineAt: new Date(startMs + job.budgetSec * 1000).toISOString() })
+  return text + budgetNote({ budgetSec: job.budgetSec, startMs, stopSec: job.timeoutSec ?? 1800 })
 }
 
 function killGroup(pid, signal) {
@@ -160,7 +174,7 @@ async function runHeadless(id) {
   })
 
   child.stdin.on('error', () => {})
-  child.stdin.end(readTask(id))
+  child.stdin.end(taskAtStart(id))
 
   // Once the child has exited its PID may belong to another process: never signal it again
   const exited = () => child.exitCode !== null || child.signalCode !== null
@@ -295,7 +309,7 @@ async function runWeb(id) {
     }
     record([{ type: 'session', sessionId, cwd: job.cwd }])
     let lastSeq = await web.cursor(sessionId)
-    const requestId = await web.prompt(sessionId, readTask(id))
+    const requestId = await web.prompt(sessionId, taskAtStart(id))
     const deadline = Date.now() + (job.timeoutSec ?? 1800) * 1000
     let mySeq = null
     let outageSince = null

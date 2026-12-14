@@ -103,6 +103,7 @@ The skill tells the agent to start a batch, wait in steps that fit its shell tim
 | Command | What it does |
 |---|---|
 | `dsho run <task>` | one job in the background (`-w` waits and prints the answer) |
+| `--budget 20m` | on run, batch, research, materials, continue: the worker is told its deadline as clock times and to save early; the job stops a quarter later (default: `dsho config set budget`) |
 | `dsho batch -f tasks.txt` | many jobs in parallel, one folder each (`.txt`, blocks split by `---`, `.json`, `.jsonl`) |
 | `dsho research <q>...` | parallel research workers (`--depth quick\|standard\|deep`, `--focus`) |
 | `dsho materials <brief>` | one worker per kind (`--kinds`, `--count`, `--url`) |
@@ -123,7 +124,7 @@ The skill tells the agent to start a batch, wait in steps that fit its shell tim
 | `dsho config [set\|unset]` | persistent settings |
 | `dsho guide` | the manual for agents |
 
-References: job id, batch id, unique prefix, name, `last`, `last-batch`. Common options: `-C <dir>` workspace folder, `-m flash|pro|v4-flash|vision`, `--effort off|low|high|max`, `-t <duration>` time limit, `-p <n>` parallelism, `-b auto|web|headless` backend. Every command has `--help`.
+References: job id, batch id, unique prefix, name, `last`, `last-batch`. Common options: `-C <dir>` workspace folder, `-m flash|pro|v4-flash|vision`, `--effort off|low|medium|high|max`, `-t <duration>` time limit, `-p <n>` parallelism, `-b auto|web|headless` backend. Every command has `--help`.
 
 ### JSON and exit codes
 

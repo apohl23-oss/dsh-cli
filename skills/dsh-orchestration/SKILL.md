@@ -17,6 +17,19 @@ job (the sessions then show up under "Ungrouped"). If the user wants to watch an
 is down, run `dsho ui start` (or ask them to), or pass `-b web` so a missing UI is an
 error instead of a silent headless run. `dsho ui <ref>` names the workspace and titles.
 
+**Speed: headless is far faster with several jobs.** Measured with DSH 0.3.0-rc.2 on the same
+model: headless jobs take 2 to 5 s per step, alone or in parallel. Inside the web UI server one
+job alone takes about 8 s per step, but with three to five sessions at once every step waits
+40 to 95 s, so a 10-minute task takes an hour or hits its limit. For several parallel jobs pass
+`-b headless`; keep `-b web` for a single job the user wants to watch live. A job crawling at
+over 30 s per step (`dsho status <job>`: runtime divided by steps) is waiting, not working.
+
+**Time budget:** `--budget 20m` tells the worker how much time it has, with its start time and
+deadline as clock times, and tells it to save the deliverable early and in parts. The job is
+stopped a quarter of the budget later (at least 5 minutes) unless `-t` says otherwise. The
+default comes from `dsho config set budget 20m` (`off` for none). Size the budget for headless
+speed: a review or analysis 10 to 20 minutes, an implementation part 20 to 30.
+
 dsh workers are fast and cheap, have the search and scraping tools of the user's dsh
 setup, bash, files, and (for captures) Python Playwright, ffmpeg and yt-dlp. They never
 ask back and only know what the task says.
@@ -115,7 +128,11 @@ Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. L
   there the route `openrouter-oc` served it (openai-completions with `reasoningEfforts` and the
   DeepSeek compat switches; without them DSH treats a model as one that cannot think).
 - `-m pro` (V4 Pro) costs about 8x and is not better: use it only when the user asks for it.
-- Per job or batch: `--effort off|low|high|max`. A model the profile does not list fails with
+- Per job or batch: `--effort off|low|medium|high|max`. `medium` works only on a route whose model entry maps it
+  (DSH 0.3.0's catalog has none for DeepSeek V4.1 Flash 1017; add `medium: medium` to `reasoningEfforts` of an
+  `openrouter-oc` entry). Measured on 1017: an implementation with an exact spec is as good with `off` (fastest,
+  cheapest) as with `high`; reviews need thinking (`off` missed a subtle defect and raised a false alarm), and
+  `low`, `medium` and `high` found the same. `medium` was not faster than `high`. A model the profile does not list fails with
   `UNKNOWN_MODEL` or `INVALID_CONFIG` instead of switching models silently: add it to the
   route's `models` in `~/.dsh/profiles/<profile>/cordis.patch.yml`, check with
   `dsh --profile <profile> --dump-config`, then pick it with
@@ -144,7 +161,7 @@ Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. L
 |---|---|
 | Status `lost` | The runner process died (reboot, kill). Start the job again. |
 | `failed` with model or rate-limit errors | `dsho logs <job> --stderr`, retry later or lower `-p` |
-| `timeout` | Task too big: split it or raise `-t 60m` |
+| `timeout` | First check the pace: runtime divided by steps above 30 s means the job waited (several web UI sessions at once): restart it with `-b headless`. Otherwise the task is too big: split it or raise `--budget`. The worker usually saved a partial file: `dsho continue <job> "Do not start over. Finish <file> from what you have, in parts."` |
 | `TIMEOUT: Upstream idle timeout exceeded` | The model provider sent nothing for too long, usually one long final answer after high effort; DSH already retried it 5 times. Do not start over: `dsho continue <job> "Do not research again. Write report.md from what you found, in parts: one write or edit call per section."` |
 | `INVALID_CONFIG: … needs an api; the installed catalog does not describe it` | The model is newer than DSH's built-in catalog: serve it on the profile route `openrouter-oc` (see Models) or update DSH |
 | `UNKNOWN_MODEL: … has no configured model` | The route lists its models explicitly: add the model there, or use a route that has it |

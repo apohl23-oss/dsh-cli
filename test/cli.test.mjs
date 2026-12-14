@@ -41,6 +41,24 @@ test('run --wait --json returns the final answer', () => {
   assert.ok(existsSync(join(ws, 'one', 'AGENTS.md')), 'new -C dir becomes a workspace')
 })
 
+test('--budget sets the limits of a job, and -t must leave room for it', () => {
+  const r = dsho(['run', '-C', join(ws, 'budget'), '--budget', '20m', '-w', '--json', 'Budgeted'])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.json.job.budgetSec, 1200)
+  assert.equal(r.json.job.timeoutSec, 1500, 'stopped a quarter of the budget later, at least 5 minutes')
+  assert.ok(Date.parse(r.json.job.deadlineAt) > Date.parse(r.json.job.createdAt))
+  const long = dsho(['run', '-C', join(ws, 'budget'), '--budget', '2h', '--json', 'Long'])
+  assert.equal(long.json.job.timeoutSec, 7200 + 1800)
+  const own = dsho(['run', '-C', join(ws, 'budget'), '--budget', '20m', '-t', '40m', '--json', 'Own limit'])
+  assert.equal(own.json.job.timeoutSec, 2400)
+  const none = dsho(['run', '-C', join(ws, 'budget'), '--json', 'No budget'])
+  assert.equal(none.json.job.budgetSec, null)
+  assert.equal(none.json.job.timeoutSec, 1800)
+  const bad = dsho(['run', '-C', join(ws, 'budget'), '--budget', '20m', '-t', '10m', 'Too short'])
+  assert.equal(bad.code, 2)
+  assert.match(bad.err, /longer than --budget/)
+})
+
 test('run without -C creates an auto workspace', () => {
   const r = dsho(['run', '-w', '--json', 'Auto folder'])
   assert.equal(r.code, 0, r.err)

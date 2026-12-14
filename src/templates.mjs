@@ -26,6 +26,34 @@ Put every file there and nowhere else. Run shell commands as \`cd "${outDir}" &&
 `
 }
 
+/** Local wall-clock time as HH:MM, the format `date +%H:%M` prints in the worker's shell. */
+export const clockText = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+/** Extra time after the budget before the job is stopped: a quarter of the budget, at least five minutes. */
+export const budgetGraceSec = (budgetSec) => Math.max(300, Math.round(budgetSec / 4))
+
+/**
+ * Time budget appended to a task when the job starts. A model has no sense of
+ * time, so it gets the clock times and a way to read the clock; and since a
+ * stopped job keeps only what it saved, it is told to save early and in parts.
+ */
+export function budgetNote({ budgetSec, startMs, stopSec }) {
+  const minutes = Math.max(1, Math.round(budgetSec / 60))
+  const deadline = startMs + budgetSec * 1000
+  const graceMin = Math.max(1, Math.round((stopSec - budgetSec) / 60))
+  return `
+
+## Time budget
+
+You have ${minutes} minutes for this task: it started at ${clockText(startMs)} and must be finished by ${clockText(deadline)} (local time on this computer; read the clock with \`date +%H:%M\` in bash or \`Get-Date -Format HH:mm\` in PowerShell). About ${graceMin} minutes after that the job is stopped, and whatever is not saved in a file by then is lost.
+
+- Spend the time on what the task asks for. A good result on time beats a complete one that never arrives.
+- Save early: create the deliverable within the first quarter of the time, with its structure, then fill it in one section per write or edit call.
+- Read the clock about every ten tool calls. Past half of the time, stop exploring and finish with what you have.
+- At ${clockText(deadline)}, stop: make sure the deliverable is saved, note under "Open points" what is left undone, and give your final answer.
+`
+}
+
 const DEPTH_RULES = {
   quick: 'Depth quick: 3 to 5 good sources, focus on what matters, finish fast.',
   standard: 'Depth standard: 6 to 10 sources, check numbers and key claims against at least two sources.',

@@ -46,6 +46,23 @@ test('runJob marks failures', async () => {
   assert.match(done.error, /Fake failure/)
 })
 
+test('a time budget reaches the worker with clock times from the moment it starts', async () => {
+  const { taskAtStart } = await import('../src/runner.mjs')
+  const { clockText } = await import('../src/templates.mjs')
+  const plain = createRunnableJob({ prompt: 'p', cwd: ws }, 'Plain task')
+  assert.equal(taskAtStart(plain.id), 'Plain task')
+  assert.equal(store.readJob(plain.id).deadlineAt ?? null, null)
+  const job = createRunnableJob({ prompt: 'b', cwd: ws, budgetSec: 1200, timeoutSec: 1500 }, 'Budget task')
+  const start = Date.UTC(2026, 0, 2, 9, 0)
+  const text = taskAtStart(job.id, start)
+  assert.ok(text.startsWith('Budget task\n'))
+  assert.match(text, /## Time budget/)
+  assert.ok(text.includes(`You have 20 minutes for this task: it started at ${clockText(start)} and must be finished by ${clockText(start + 1200000)}`))
+  assert.match(text, /About 5 minutes after that the job is stopped/)
+  assert.ok(text.includes(`At ${clockText(start + 1200000)}, stop`))
+  assert.equal(store.readJob(job.id).deadlineAt, new Date(start + 1200000).toISOString())
+})
+
 test('runJob enforces the timeout', async () => {
   const job = createRunnableJob({ prompt: 'slow', cwd: ws, timeoutSec: 1 }, 'slow SLEEP 10')
   const t0 = Date.now()

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `--effort medium` for routes whose model entry maps a medium reasoning level (for example an `openrouter-oc` entry with `medium: medium`); dsh still refuses it where the route does not support it.
+- `--budget <dur>` (run, batch, research, materials, continue) and the `budget` config key: the worker gets its time budget with start time and deadline as local clock times, written when the job really starts (also for queued batch jobs), and is told to save its deliverable early and in parts; without `-t` the job stops a quarter of the budget later, at least 5 minutes. `dsho status` shows budget and deadline.
 - `setup` copies the model provider settings (`llm-pi-ai`, `agent-default-model`) from the source profile into `orchestra`; `--no-llm` opts out.
 - `provider` and `model` config keys (`DSHO_PROVIDER`, `DSHO_MODEL`) for the provider route and the default model of every job, shared by the headless and web backends; with `openrouter`, short DeepSeek names map to `deepseek/<id>` catalog ids and other ids pass through unchanged.
 - Headless workers receive provider keys that the desktop or web app stored under `refs` in `~/.dsh/.credentials.yaml` (the environment wins).

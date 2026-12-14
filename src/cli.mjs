@@ -18,7 +18,7 @@ import {
   ACTIVE, createBatch, listBatches, listJobs, readBatch, readJob, resolveRef, summarizeJobs, TERMINAL, updateBatch, updateJob,
 } from './store.mjs'
 import { cancelBatch, runBatch } from './supervisor.mjs'
-import { DEPTHS, MATERIAL_KINDS, materialsPrompt, researchPrompt, TEMPLATES, workdirHeader, workspaceAgentsMd } from './templates.mjs'
+import { budgetGraceSec, clockText, DEPTHS, MATERIAL_KINDS, materialsPrompt, researchPrompt, TEMPLATES, workdirHeader, workspaceAgentsMd } from './templates.mjs'
 import { DshoError, excerpt, fmtDuration, parseDuration, sleep, slug } from './util.mjs'
 import * as web from './web.mjs'
 
@@ -59,6 +59,7 @@ const RUN_OPTS = {
   model: { type: 'string', short: 'm' },
   effort: { type: 'string' },
   timeout: { type: 'string', short: 't' },
+  budget: { type: 'string' },
   wait: { type: 'boolean', short: 'w' },
   'max-wait': { type: 'string' },
   backend: { type: 'string', short: 'b' },
@@ -110,7 +111,19 @@ function validateModelOpts(values) {
   return { model: values.model ?? null, effort: values.effort ?? null }
 }
 
-const timeoutSec = (values, fallback = 1800) => (values.timeout ? parseDuration(values.timeout) : fallback)
+/**
+ * Time budget and hard limit of a job. The budget (--budget, else `dsho config budget`; "off" for none) is
+ * what the worker is told; without -t the job is stopped a quarter of the budget later, at least 5 minutes.
+ */
+function limits(values, fallbackTimeoutSec = 1800) {
+  const budgetText = values.budget ?? cfg('budget')
+  const budgetSec = budgetText && !['off', '0', 'none'].includes(String(budgetText)) ? parseDuration(budgetText) : null
+  const timeoutSec = values.timeout ? parseDuration(values.timeout) : budgetSec ? budgetSec + budgetGraceSec(budgetSec) : fallbackTimeoutSec
+  if (budgetSec && timeoutSec <= budgetSec) {
+    throw new DshoError('--timeout must be longer than --budget', 2, 'leave -t out: the job then stops a quarter of the budget later')
+  }
+  return { timeoutSec, budgetSec }
+}
 const dateStamp = () => new Date().toISOString().slice(0, 10)
 const expandHome = (p) => p.replace(/^~(?=$|\/)/, homedir())
 
@@ -175,6 +188,9 @@ function jobView(job) {
     startedAt: job.startedAt,
     endedAt: job.endedAt,
     durationMs: jobDuration(job),
+    timeoutSec: job.timeoutSec ?? null,
+    budgetSec: job.budgetSec ?? null,
+    deadlineAt: job.deadlineAt ?? null,
     progress: job.progress,
     usage: job.usage,
     exitCode: job.exitCode,
@@ -198,6 +214,7 @@ function jobDetailText(job) {
     `  Session:   ${job.sessionId ?? '-'}`,
     `  Model:     ${modelLabel(job)}`,
     `  Runtime:   ${fmtDuration(jobDuration(job))} (created ${clock(job.createdAt)}${job.startedAt ? `, started ${clock(job.startedAt)}` : ''}${job.endedAt ? `, ended ${clock(job.endedAt)}` : ''})`,
+    ...(job.budgetSec ? [`  Budget:    ${fmtDuration(job.budgetSec * 1000)}${job.deadlineAt ? `, deadline ${clockText(Date.parse(job.deadlineAt))}` : ''}, stopped after ${fmtDuration((job.timeoutSec ?? 1800) * 1000)}`] : []),
     `  Progress:  ${p.steps ?? 0} steps, ${p.toolCalls ?? 0} tool calls${p.lastTool ? `, last ${p.lastTool}` : ''}${p.lastActivityAt && ACTIVE.has(job.status) ? `, active ${ago(p.lastActivityAt)}` : ''}`,
     `  Tokens:    in ${kTokens(u.inputTokens)}, out ${kTokens(u.outputTokens)}, cache ${kTokens(u.cacheReadTokens)}`,
   )
@@ -274,7 +291,7 @@ function startJob(fields, taskText, { header = true } = {}) {
   return readJob(job.id)
 }
 
-function startBatch({ name, root, parallel, template, tasks, timeoutSec: tSec, model, effort, backend }) {
+function startBatch({ name, root, parallel, template, tasks, timeoutSec: tSec, budgetSec, model, effort, backend }) {
   const batch = createBatch({ name, root, parallel, template, jobs: [] })
   const width = Math.max(2, String(tasks.length).length)
   const jobs = tasks.map((t, i) => {
@@ -296,6 +313,7 @@ function startBatch({ name, root, parallel, template, tasks, timeoutSec: tSec, m
         model: t.model ?? model,
         effort: t.effort ?? effort,
         timeoutSec: t.timeoutSec ?? tSec,
+        budgetSec,
       },
       workdirHeader(outDir) + t.text,
     )
@@ -348,7 +366,9 @@ const HELP = {
       --name <name>     display name (also the session title in the UI)
   -m, --model <m>       v41-flash, flash, v4-flash, pro, vision or a full model id
       --effort <e>      ${EFFORTS.join(', ')}
-  -t, --timeout <dur>   job time limit (default 30m)
+  -t, --timeout <dur>   job time limit (default 30m, with a budget: budget + a quarter, min 5m)
+      --budget <dur>    time budget the worker is told, with its deadline; "off" for none
+                        (default: dsho config budget)
   -w, --wait            block until done and print the answer
       --max-wait <dur>  with --wait: give up waiting after this long (exit 4)
 ${BACKEND_HELP}`,
@@ -359,7 +379,8 @@ ${BACKEND_HELP}`,
       --task <t>        a task inline (repeatable)
   -C, --cwd <root>      batch folder (default: ~/dsh-workspaces/<date>-<name>)
   -p, --parallel <n>    concurrent jobs (default: all, at most 10)
-      --template, --depth, --name, -m, --effort, -t, -w, --max-wait, -b as for run
+      --template, --depth, --name, -m, --effort, -t, --budget, -w, --max-wait, -b as for run
+  A budget counts from the moment each job starts, also for jobs that wait for a free slot.
   In the web UI the batch folder becomes a workspace and every job a named session.`,
   research: `dsho research <question> [<question>...] [options]
   One research job per question, all in parallel. Workers write report.md and sources.json.
@@ -388,7 +409,7 @@ ${BACKEND_HELP}`,
   Timeline of tool calls and answers. -f follows live until the job ends.`,
   files: `dsho files <ref> [--all]
   Files the job created or changed in its folder (--all: every file).`,
-  continue: `dsho continue <job> <follow-up...|-> [-w] [-t dur] [--max-wait dur]
+  continue: `dsho continue <job> <follow-up...|-> [-w] [-t dur] [--budget dur] [--max-wait dur]
   Continues the job's dsh session with a follow-up task (same folder, same session).`,
   cancel: `dsho cancel <ref>
   Cancels a job or every unfinished job of a batch.`,
@@ -481,7 +502,7 @@ async function cmdRun(argv) {
   const name = values.name ?? slug(prompt, 32)
   const cwd = resolveWorkspace(values.cwd, name, template === 'raw' ? 'general' : template)
   const title = values.name ?? excerpt(prompt, 70)
-  const job = startJob({ name, title, template, prompt, cwd, outDir: cwd, backend, model, effort, timeoutSec: timeoutSec(values) }, text)
+  const job = startJob({ name, title, template, prompt, cwd, outDir: cwd, backend, model, effort, ...limits(values) }, text)
   return finishStart({ kind: 'job', id: job.id }, values, () =>
     [
       `Job ${job.id} started (${backend === 'web' ? 'in the DSH web UI' : `headless, dsh profile ${activeProfile()}`})`,
@@ -513,7 +534,7 @@ async function batchCommon(values, tasks, { template, defaultName, kind }) {
   const backend = await resolveBackend(values)
   const name = values.name ?? defaultName
   const root = resolveWorkspace(values.cwd, slug(name, 40), kind)
-  const batch = startBatch({ name, root, parallel, template, tasks, timeoutSec: timeoutSec(values), model, effort, backend })
+  const batch = startBatch({ name, root, parallel, template, tasks, ...limits(values), model, effort, backend })
   return finishStart({ kind: 'batch', id: batch.id }, values, () =>
     [
       `Batch ${batch.id} started: ${tasks.length} jobs, ${parallel} in parallel (${backend === 'web' ? 'in the DSH web UI' : `headless, dsh profile ${activeProfile()}`})`,
@@ -724,7 +745,7 @@ async function cmdFiles(argv) {
 }
 
 async function cmdContinue(argv) {
-  const { values, positionals } = parse(argv, { wait: RUN_OPTS.wait, timeout: RUN_OPTS.timeout, 'max-wait': RUN_OPTS['max-wait'], file: { type: 'string', short: 'f' } })
+  const { values, positionals } = parse(argv, { wait: RUN_OPTS.wait, timeout: RUN_OPTS.timeout, budget: RUN_OPTS.budget, 'max-wait': RUN_OPTS['max-wait'], file: { type: 'string', short: 'f' } })
   if (values.help) return print(HELP.continue), 0
   const [refText, ...rest] = positionals
   const ref = resolveRef(refText)
@@ -739,7 +760,7 @@ async function cmdContinue(argv) {
     throw new DshoError('The session lives in the DSH web UI, which is not reachable right now', 5, 'dsho ui start')
   }
   const job = startJob(
-    { name: `${parent.name ?? parent.id}+`, title: parent.title, template: 'raw', prompt, backend, cwd: parent.cwd, outDir: parent.outDir ?? parent.cwd, web: parent.web, model: parent.model, effort: parent.effort, timeoutSec: timeoutSec(values, parent.timeoutSec), parent: parent.id, resume: parent.sessionId },
+    { name: `${parent.name ?? parent.id}+`, title: parent.title, template: 'raw', prompt, backend, cwd: parent.cwd, outDir: parent.outDir ?? parent.cwd, web: parent.web, model: parent.model, effort: parent.effort, ...limits(values, parent.timeoutSec), parent: parent.id, resume: parent.sessionId },
     prompt,
     { header: false },
   )

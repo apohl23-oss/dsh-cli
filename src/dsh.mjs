@@ -28,7 +28,7 @@ const MODEL_ALIASES = {
   'v4-pro': 'deepseek-v4-pro',
   vision: 'deepseek-v4-flash-vision-exp',
 }
-export const EFFORTS = ['off', 'low', 'high', 'max']
+export const EFFORTS = ['off', 'low', 'medium', 'high', 'max']
 
 // Provider routes that list DeepSeek models as "deepseek/<id>" (OpenRouter-style catalogs; "openrouter-oc" is the
 // profiles' OpenRouter route for models the installed catalog does not describe yet)
