@@ -174,13 +174,22 @@ export async function cancelSession(sessionId) {
 
 const address = (sessionId) => ({ kind: 'session', sessionId })
 
-/** Newest committed event seq of a Session. */
+/**
+ * The newest seq a refused session/page request names: "… is past cursor N" (older DSH) or
+ * "session history cut X exceeds N" (DSH 0.2.2 and later); null for any other error.
+ */
+export function cursorFromError(message) {
+  const m = /(?:past cursor|exceeds) (\d+)/.exec(String(message ?? ''))
+  return m ? Number(m[1]) : null
+}
+
+/** Newest committed event seq of a Session: asks past the end, the refusal names the cursor. */
 export async function cursor(sessionId) {
   try {
     await call('session/page', { request: { address: address(sessionId), throughSeq: 2147483647, maxMessages: 1 } })
   } catch (err) {
-    const m = /past cursor (\d+)/.exec(err.message)
-    if (m) return Number(m[1])
+    const seq = cursorFromError(err.message)
+    if (seq !== null) return seq
     throw err
   }
   throw new DshoError('DSH web: cannot determine the session cursor', 1)

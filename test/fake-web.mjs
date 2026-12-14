@@ -84,7 +84,8 @@ export async function startFakeWeb() {
     'session/page': ({ request }) => {
       const s = sessions.get(request.address.sessionId)
       const cursor = s.events.length - 1
-      if (request.throughSeq > cursor) throw { code: 'gateway/bad-request', message: `session page through seq ${request.throughSeq} is past cursor ${cursor}` }
+      // The wording of DSH 0.2.2; older versions said "session page through seq X is past cursor N"
+      if (request.throughSeq > cursor) throw { code: 'gateway/bad-request', message: `session history cut ${request.throughSeq} exceeds ${cursor}` }
       const records = s.events
         .filter((e) => e.seq <= request.throughSeq && (request.beforeSeq == null || e.seq < request.beforeSeq))
         .map((event) => ({ type: 'event', event }))

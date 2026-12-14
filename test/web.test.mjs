@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startFakeWeb } from './fake-web.mjs'
+import { cursorFromError } from '../src/web.mjs'
 
 const BIN = fileURLToPath(new URL('../bin/dsho.mjs', import.meta.url))
 let fake
@@ -132,4 +133,10 @@ test('ui login stores a token URL and rejects a wrong one', async () => {
   assert.equal(good.json.url, fake.base)
   const bad = await dsho(['ui', 'login', `${fake.base}/?token=WRONG`, '--json'])
   assert.equal(bad.code, 5)
+})
+
+test('the session cursor is read from both DSH wordings of a refused page', () => {
+  assert.equal(cursorFromError('session page through seq 2147483647 is past cursor 17'), 17)
+  assert.equal(cursorFromError('session history cut 2147483647 exceeds 3'), 3)
+  assert.equal(cursorFromError('session not found'), null)
 })
