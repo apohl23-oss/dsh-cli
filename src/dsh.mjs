@@ -21,14 +21,18 @@ import { DshoError } from './util.mjs'
 const MODEL_ALIASES = {
   flash: 'deepseek-flash',
   'v4-flash': 'deepseek-v4-flash',
+  // Better than V4 Pro 0813 in the Artificial Analysis index (32 vs 23) at a fraction of the price. DSH 0.2.2's
+  // OpenRouter catalog does not know this checkpoint, so profiles serve it on the "openrouter-oc" route.
+  'v41-flash': 'deepseek-v4.1-flash-1017',
   pro: 'deepseek-v4-pro',
   'v4-pro': 'deepseek-v4-pro',
   vision: 'deepseek-v4-flash-vision-exp',
 }
 export const EFFORTS = ['off', 'low', 'high', 'max']
 
-// Provider routes that list DeepSeek models as "deepseek/<id>" (OpenRouter-style catalogs)
-const VENDOR_PREFIXED = new Set(['openrouter'])
+// Provider routes that list DeepSeek models as "deepseek/<id>" (OpenRouter-style catalogs; "openrouter-oc" is the
+// profiles' OpenRouter route for models the installed catalog does not describe yet)
+const VENDOR_PREFIXED = new Set(['openrouter', 'openrouter-oc'])
 // Provider routes where the DeepSeek aliases (flash, pro ...) exist, so "flash" is a usable fallback
 const DEEPSEEK_ROUTES = new Set(['deepseek-official', ...VENDOR_PREFIXED])
 const MODEL_KEYS = ['provider', 'model', 'reasoningEffort']

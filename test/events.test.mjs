@@ -154,6 +154,13 @@ test('resolveModel maps aliases to OpenRouter catalog ids', () => {
   assert.equal(resolveModel('v4-flash', 'deepseek-official'), 'deepseek-v4-flash')
 })
 
+test('v41-flash names the 1017 checkpoint on both OpenRouter routes', () => {
+  assert.equal(resolveModel('v41-flash', 'openrouter'), 'deepseek/deepseek-v4.1-flash-1017')
+  assert.equal(resolveModel('v41-flash', 'openrouter-oc'), 'deepseek/deepseek-v4.1-flash-1017')
+  assert.equal(resolveModel('deepseek/deepseek-v4.1-flash-1017', 'openrouter-oc'), 'deepseek/deepseek-v4.1-flash-1017')
+  assert.equal(resolveModel('qwen/qwen4-35b-a3b', 'openrouter-oc'), 'qwen/qwen4-35b-a3b')
+})
+
 test('resolveModel leaves models of other vendors alone', () => {
   assert.equal(resolveModel('kimi-k2', 'openrouter'), 'kimi-k2')
   assert.equal(resolveModel('moonshotai/kimi-k2', 'openrouter'), 'moonshotai/kimi-k2')

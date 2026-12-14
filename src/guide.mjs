@@ -71,10 +71,11 @@ workspace and session titles to look for.
   dsho capture scroll https://example.com/post -o scroll.mp4 --duration 12
 
 ## Models
-Default is the model of the dsh profile (dsho doctor shows it). Per job or batch: -m pro
-(deepseek-v4-pro) for hard analysis, -m v4-flash for volume, --effort off|low|high|max.
-dsho config set provider openrouter / dsho config set model v4-flash set the provider
-route and the default model for every job.
+Default is the model of the dsh profile (dsho doctor shows it). Per job or batch: -m v41-flash
+(DeepSeek V4.1 Flash 1017: the best value; on OpenRouter it needs the profile route openrouter-oc),
+-m v4-flash, -m pro (deepseek-v4-pro: about 8x the price, not better than v41-flash in independent
+tests), --effort off|low|high|max. dsho config set provider <route> / dsho config set model <id>
+override the profile for every job; leave them unset to follow the profile.
 
 ## References
 last = newest job, last-batch = newest batch, unique id prefixes, job or batch names.

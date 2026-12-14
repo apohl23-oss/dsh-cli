@@ -346,7 +346,7 @@ const HELP = {
       --kind <k>        materials: ${Object.keys(MATERIAL_KINDS).join(', ')}
       --url <url>       materials: mandatory URL (repeatable)
       --name <name>     display name (also the session title in the UI)
-  -m, --model <m>       flash, pro, v4-flash, vision or a full model id
+  -m, --model <m>       v41-flash, flash, v4-flash, pro, vision or a full model id
       --effort <e>      ${EFFORTS.join(', ')}
   -t, --timeout <dur>   job time limit (default 30m)
   -w, --wait            block until done and print the answer
