@@ -48,6 +48,9 @@ ${extra ? `- Additional instruction: ${extra.trim()}\n` : ''}
 1. \`report.md\`: title, summary (3 to 5 sentences), key facts as a list with source references like [1], details, open questions, numbered source list with URL, title, publisher, date.
 2. \`sources.json\`: JSON array of objects {"url", "title", "publisher", "date", "relevance" (1 to 5), "notes"}.
 
+## Write as you go
+Create \`report.md\` with its headings as soon as you have your first sources, then fill or extend one section per write or edit call while you research; keep \`sources.json\` current the same way. Never write the whole report in a single step: one very long answer can exceed the model provider's idle limit and lose all your work, while a report written in parts survives an interruption.
+
 ## Final answer
 Only the summary and the 3 most important facts, at most 150 words. The full report lives in report.md.`
 }

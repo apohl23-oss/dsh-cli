@@ -105,12 +105,22 @@ Opt out with `--no-dismiss`, `--keep-overlays`, `--allow-ads`.
 
 ## Models
 
-Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. Per job or batch:
-`-m pro` (deepseek-v4-pro for hard analysis), `-m v4-flash`, `--effort off|low|high|max`.
-`dsho config set provider openrouter` and `dsho config set model v4-flash` set the provider
-route and default model for all jobs (check them with `dsho config`). Another provider
-configured in dsh (for example a local server) needs a model too:
-`DSHO_PROVIDER=<provider> dsho run -m <model id> ...`. `dsho status <job>` shows the route.
+Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. Leave
+`dsho config` provider and model unset so the profile decides; set them only to override it.
+
+- **DeepSeek V4.1 Flash 1017** (`-m v41-flash`) is the best value: 32 in the Artificial Analysis
+  index against 23 for V4 Pro 0813, at about a twentieth of V4 Pro's price per agent job. DSH
+  0.2.2's OpenRouter catalog does not know this checkpoint, so profiles serve it on their own
+  route `openrouter-oc` (openai-completions with `reasoningEfforts` and the DeepSeek compat
+  switches; without them DSH treats it as a model that cannot think).
+- `-m pro` (V4 Pro) costs about 8x and is not better: use it only when the user asks for it.
+- Per job or batch: `--effort off|low|high|max`. A model the profile does not list fails with
+  `UNKNOWN_MODEL` or `INVALID_CONFIG` instead of switching models silently: add it to the
+  route's `models` in `~/.dsh/profiles/<profile>/cordis.patch.yml`, check with
+  `dsh --profile <profile> --dump-config`, then pick it with
+  `DSHO_PROVIDER=<route> dsho run -m <model id> ...`. `dsho status <job>` shows the route.
+- The profile `desktop` belongs to the Electron app; never edit it by hand. A running
+  `dsh web` reads its profile at start: after a profile change it needs a restart.
 
 ## Limits and rules
 
@@ -123,6 +133,9 @@ configured in dsh (for example a local server) needs a model too:
   publishing anything. Screenshots of news sites only as a quote with attribution.
 - State lives in `~/.dsho/jobs/<id>/` (job.json, task.md, events.jsonl, stderr.log,
   result.md). The headless dsh profile is `orchestra` (`~/.dsh/profiles/orchestra`).
+- Long deliverables in one step break: a model that thinks for minutes before a long answer
+  hits the provider's idle limit. Research workers write `report.md` in parts as they go
+  (built into the research template); ask for the same in your own long tasks.
 
 ## Troubleshooting
 
@@ -131,6 +144,10 @@ configured in dsh (for example a local server) needs a model too:
 | Status `lost` | The runner process died (reboot, kill). Start the job again. |
 | `failed` with model or rate-limit errors | `dsho logs <job> --stderr`, retry later or lower `-p` |
 | `timeout` | Task too big: split it or raise `-t 60m` |
+| `TIMEOUT: Upstream idle timeout exceeded` | The model provider sent nothing for too long, usually one long final answer after high effort; DSH already retried it 5 times. Do not start over: `dsho continue <job> "Do not research again. Write report.md from what you found, in parts: one write or edit call per section."` |
+| `INVALID_CONFIG: … needs an api; the installed catalog does not describe it` | The model is newer than DSH's built-in catalog: serve it on the profile route `openrouter-oc` (see Models) or update DSH |
+| `UNKNOWN_MODEL: … has no configured model` | The route lists its models explicitly: add the model there, or use a route that has it |
+| `NO_ADAPTER: no adapter registered for provider` (web jobs) | `dsh web` was started before the profile got that route: restart it (`dsho ui start` after stopping the old one) or run with `-b headless` |
 | Profile `headless` instead of `orchestra` | Run `dsho setup` |
 | Jobs do not appear in the UI | `dsho doctor`: check web-ui, run `dsho ui start`, start the job again with `-b web` |
 | `continue` says the UI is not reachable | The session lives in the UI: `dsho ui start`, then retry |
