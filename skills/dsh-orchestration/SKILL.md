@@ -132,7 +132,8 @@ Default is the model of the dsh profile; `dsho doctor` shows what jobs run on. L
   (DSH 0.3.0's catalog has none for DeepSeek V4.1 Flash 1017; add `medium: medium` to `reasoningEfforts` of an
   `openrouter-oc` entry). Measured on 1017: an implementation with an exact spec is as good with `off` (fastest,
   cheapest) as with `high`; reviews need thinking (`off` missed a subtle defect and raised a false alarm), and
-  `low`, `medium` and `high` found the same. `medium` was not faster than `high`. A model the profile does not list fails with
+  `low`, `medium` and `high` found the same. `medium` was not faster than `high`. **Default (the user's rule, 2026-12-15): implementation jobs
+  `--effort off`, review jobs `--effort high`.** A model the profile does not list fails with
   `UNKNOWN_MODEL` or `INVALID_CONFIG` instead of switching models silently: add it to the
   route's `models` in `~/.dsh/profiles/<profile>/cordis.patch.yml`, check with
   `dsh --profile <profile> --dump-config`, then pick it with
